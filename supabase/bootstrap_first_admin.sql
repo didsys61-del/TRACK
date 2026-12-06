@@ -1,5 +1,7 @@
--- Run once in Supabase SQL Editor AFTER creating the first TRACK account.
--- Replace the email below with the exact email used by that account.
+-- ONE-TIME bootstrap for the first TRACK platform administrator.
+-- In Supabase Dashboard > Authentication > Users, create the initial admin user
+-- with email admin@users.track.invalid and a strong password. Then run this SQL.
+-- The app login username for that user will be: admin
 -- Never put a service_role or secret key in the Flutter app.
 
 do $$
@@ -8,7 +10,7 @@ declare
 begin
   select id into v_user_id
   from auth.users
-  where lower(email) = lower('REPLACE_WITH_YOUR_LOGIN_EMAIL')
+  where lower(email) = lower('admin@users.track.invalid')
   limit 1;
 
   if v_user_id is null then
