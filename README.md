@@ -2,38 +2,46 @@
 
 Flutter Android app with Supabase Auth/Postgres/Realtime and a Railway HTTPS gateway.
 
-## Login model
-- There is no public account-registration screen in the app.
-- The first platform administrator is bootstrapped once through Supabase Dashboard (see below).
-- Platform administrators create staff accounts from inside TRACK using a username and password.
-- Staff roles supported by the account-creation screen: dispatcher (employee) and courier (delivery driver).
-- Each staff account must be assigned to an active delivery company.
-- Usernames are converted internally to synthetic Supabase Auth emails ending in `@users.track.invalid`; staff only use their username and password.
+## Login
+- All users sign in with a username and password. No public sign-up screen is provided.
+- The first platform administrator is created automatically by the Railway backend from `ADMIN_USERNAME` and `ADMIN_PASSWORD`.
+- The administrator creates employee (`dispatcher`) and delivery-driver (`courier`) accounts inside the app, assigning each to an active company.
+- Staff use only the username and password supplied by the administrator. Internally, usernames map to synthetic Supabase Auth emails ending in `@users.track.invalid`.
+- The initial administrator credentials are read from Railway variables. Changing `ADMIN_PASSWORD` updates that administrator's password on the next backend restart/deploy.
 
-## Railway environment variables
-Configure these in Railway for the `backend` service:
-- `SUPABASE_URL`: the Supabase project URL.
-- `SUPABASE_PUBLISHABLE_KEY`: the project's publishable key; used to validate the signed-in administrator.
-- `SUPABASE_SERVICE_ROLE_KEY`: the legacy service_role key, stored only as a Railway secret. Never put it in Flutter or GitHub source.
+## Railway variables
 
-Railway Root Directory: `/backend`. Start command: `npm start`. Railway provides `PORT`.
+Set these on the Railway service that runs the `backend` directory:
 
-## One-time first administrator setup
-1. In Supabase Dashboard > Authentication > Users, add the initial admin with email `admin@users.track.invalid`, set a strong password, and confirm the user.
-2. Open `supabase/bootstrap_first_admin.sql` in SQL Editor and run it.
-3. Sign in to TRACK using username `admin` and the password you just set.
-4. Create/activate at least one delivery company before creating staff accounts.
+| Variable | Value |
+|---|---|
+| `SUPABASE_URL` | `https://sfvegrfbsugjmnreaofl.supabase.co` |
+| `SUPABASE_PUBLISHABLE_KEY` | Supabase project's publishable key |
+| `SUPABASE_SERVICE_ROLE_KEY` | Supabase legacy service_role key; secret, server-side only |
+| `ADMIN_USERNAME` | Initial administrator username (3–32 lowercase letters/numbers/dot/underscore/hyphen) |
+| `ADMIN_PASSWORD` | Initial administrator password (at least 12 characters) |
 
-This manual bootstrap is deliberately separate from public app registration. Ordinary users cannot grant themselves platform-admin access.
+Railway Root Directory: `/backend`. Start command: `npm start`. Railway supplies `PORT` automatically. Do not add an `ADMIN` or `PORT` variable manually.
 
-## Build Android APK
-GitHub Actions builds the APK on pushes to `main`. It uses:
-- `SUPABASE_URL=https://track-production-73dff5e9.up.railway.app`
-- `SUPABASE_PUBLISHABLE_KEY` as a Flutter build define.
+The backend automatically creates or updates the initial Auth user and grants the platform-admin role during startup. The SQL function `public.bootstrap_track_admin` is restricted to the Supabase `service_role`.
 
-Never place the Supabase service role key in the app or build workflow.
+## Initial setup
+1. Add the five variables above in Railway (do not share or commit their values).
+2. Deploy/redeploy the Railway backend.
+3. Wait for the deployment logs to show: `TRACK initial platform administrator is ready`.
+4. Sign in to the TRACK app using `ADMIN_USERNAME` and `ADMIN_PASSWORD`.
+5. Create/activate a delivery company before creating employee or courier accounts.
 
-## Security notes
-- The Railway `POST /admin/users` endpoint verifies the caller's Supabase session and checks `is_track_platform_admin()` before using the service role key.
-- User creation is restricted to `dispatcher` and `courier`, and the new user is assigned to the selected active company.
+## App endpoints and Android build
+- Supabase client URL: `https://sfvegrfbsugjmnreaofl.supabase.co`.
+- TRACK management API: `https://track-production-73dff5e9.up.railway.app`.
+- The APK build passes these as separate Dart defines: `SUPABASE_URL` and `TRACK_API_URL`.
+- GitHub Actions builds the APK on pushes to `main` affecting `lib/**`, `pubspec.yaml`, or the workflow file.
+
+Never put the Supabase service role key in Flutter, the APK, or GitHub source.
+
+## Security
+- The Railway `POST /admin/users` endpoint validates the caller's Supabase session and verifies `is_track_platform_admin()` before creating users.
+- Only `dispatcher` and `courier` accounts can be created from the app.
+- New users are assigned to the selected active company.
 - The Railway health endpoint is `/health`.
