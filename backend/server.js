@@ -4,6 +4,8 @@ const httpProxy = require('http-proxy');
 const upstream = process.env.SUPABASE_URL;
 const publishableKey = process.env.SUPABASE_PUBLISHABLE_KEY;
 const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+const adminUsername = String(process.env.ADMIN_USERNAME || '').trim().toLowerCase();
+const adminPassword = String(process.env.ADMIN_PASSWORD || '');
 if (!upstream || !/^https:\/\//i.test(upstream)) throw new Error('SUPABASE_URL must be an HTTPS URL');
 
 const proxy = httpProxy.createProxyServer({ target: upstream, changeOrigin: true, secure: true, ws: true, xfwd: true });
@@ -12,6 +14,53 @@ proxy.on('error', (err, req, res) => {
   if (res && !res.headersSent) { res.writeHead(502, {'content-type':'application/json'}); res.end(JSON.stringify({error:'Upstream service temporarily unavailable'})); }
   else if (res && typeof res.destroy === 'function') res.destroy();
 });
+
+async function ensurePlatformAdmin() {
+  if (!adminUsername || !adminPassword) {
+    console.warn('ADMIN_USERNAME or ADMIN_PASSWORD is missing; initial admin bootstrap skipped.');
+    return;
+  }
+  if (!publishableKey || !serviceRoleKey) throw new Error('Supabase admin keys are missing');
+  if (!/^[a-z0-9][a-z0-9._-]{2,31}$/.test(adminUsername)) throw new Error('ADMIN_USERNAME must be 3-32 lowercase letters, numbers, dot, underscore or hyphen');
+  if (adminPassword.length < 12) throw new Error('ADMIN_PASSWORD must be at least 12 characters');
+
+  const email = adminUsername + '@users.track.invalid';
+  const headers = {apikey:serviceRoleKey, authorization:'Bearer '+serviceRoleKey, 'content-type':'application/json'};
+  let response = await fetch(upstream + '/auth/v1/admin/users', {
+    method:'POST', headers,
+    body:JSON.stringify({email, password:adminPassword, email_confirm:true, user_metadata:{username:adminUsername, full_name:adminUsername, track_role:'platform_admin'}})
+  });
+  let user;
+  if (response.ok) {
+    user = await response.json();
+    user = user.user || user;
+  } else {
+    const failure = await response.json();
+    if (response.status !== 422 && response.status !== 409) {
+      throw new Error('Could not create initial admin: ' + (failure.msg || failure.message || failure.error_description || response.status));
+    }
+    const listResponse = await fetch(upstream + '/auth/v1/admin/users?page=1&per_page=1000', {headers});
+    if (!listResponse.ok) throw new Error('Could not find the existing initial admin');
+    const listed = await listResponse.json();
+    const users = listed.users || listed;
+    user = Array.isArray(users) ? users.find(x => String(x.email || '').toLowerCase() === email) : null;
+    if (!user) throw new Error('The configured ADMIN_USERNAME is already in use by another account');
+    const updateResponse = await fetch(upstream + '/auth/v1/admin/users/' + user.id, {
+      method:'PUT', headers,
+      body:JSON.stringify({password:adminPassword, email_confirm:true, user_metadata:{...(user.user_metadata || {}), username:adminUsername, full_name:adminUsername, track_role:'platform_admin'}})
+    });
+    if (!updateResponse.ok) throw new Error('Could not update the configured initial admin password');
+    const updated = await updateResponse.json();
+    user = updated.user || updated;
+  }
+
+  if (!user || !user.id) throw new Error('Supabase did not return the initial admin user ID');
+  const grantResponse = await fetch(upstream + '/rest/v1/rpc/bootstrap_track_admin', {
+    method:'POST', headers, body:JSON.stringify({p_user_id:user.id})
+  });
+  if (!grantResponse.ok) throw new Error('Could not grant TRACK platform administrator role: ' + await grantResponse.text());
+  console.log('TRACK initial platform administrator is ready:', adminUsername);
+}
 
 function send(res, status, data) {
   res.writeHead(status, {'content-type':'application/json; charset=utf-8','cache-control':'no-store'});
@@ -87,4 +136,6 @@ const server = http.createServer(async (req, res) => {
   proxy.web(req,res);
 });
 server.on('upgrade',(req,socket,head)=>proxy.ws(req,socket,head));
-server.listen(Number(process.env.PORT || 3000),'0.0.0.0',()=>console.log('TRACK HTTPS gateway listening'));
+ensurePlatformAdmin().catch(err => console.error('TRACK admin bootstrap failed:', err.message)).finally(() => {
+  server.listen(Number(process.env.PORT || 3000),'0.0.0.0',()=>console.log('TRACK HTTPS gateway listening'));
+});
