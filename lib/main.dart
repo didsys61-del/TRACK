@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:local_auth/local_auth.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 const url = String.fromEnvironment('SUPABASE_URL');
@@ -35,12 +37,49 @@ class TrackApp extends StatelessWidget {
   );
 }
 
-class Gate extends StatelessWidget {
+class Gate extends StatefulWidget {
   const Gate({super.key});
-  @override
-  Widget build(BuildContext context) => StreamBuilder<AuthState>(
+  @override State<Gate> createState() => _GateState();
+}
+class _GateState extends State<Gate> {
+  bool _checking = true, _unlocked = false;
+  final _auth = LocalAuthentication();
+  @override void initState() { super.initState(); _checkBiometricLock(); }
+  Future<void> _checkBiometricLock() async {
+    final prefs = await SharedPreferences.getInstance();
+    final enabled = prefs.getBool('track_biometric_enabled') ?? false;
+    if (!enabled || db.auth.currentSession == null) {
+      if (mounted) setState(() { _checking = false; _unlocked = true; });
+      return;
+    }
+    if (mounted) setState(() => _checking = true);
+    try {
+      final supported = await _auth.isDeviceSupported();
+      final available = await _auth.getAvailableBiometrics();
+      final ok = supported && available.isNotEmpty && await _auth.authenticate(
+        localizedReason: 'تحقق من هويتك لفتح تطبيق TRACK',
+        options: const AuthenticationOptions(biometricOnly: true, stickyAuth: true),
+      );
+      if (mounted) setState(() { _unlocked = ok; _checking = false; });
+    } catch (_) {
+      if (mounted) setState(() { _unlocked = false; _checking = false; });
+    }
+  }
+  @override Widget build(BuildContext context) => StreamBuilder<AuthState>(
     stream: db.auth.onAuthStateChange,
-    builder: (context, _) => db.auth.currentSession == null ? const LoginPage() : const DeliveriesPage(),
+    builder: (context, _) {
+      if (db.auth.currentSession == null) return const LoginPage();
+      if (_checking) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      if (!_unlocked) return Scaffold(body: SafeArea(child: Center(child: Padding(
+        padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Icon(Icons.fingerprint, size: 64), const SizedBox(height: 12),
+          const Text('التطبيق مقفل بالتحقق البيومتري', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 16), FilledButton.icon(onPressed: _checkBiometricLock, icon: const Icon(Icons.lock_open), label: const Text('إعادة المحاولة')),
+          TextButton(onPressed: () async { await db.auth.signOut(); }, child: const Text('تسجيل الخروج')),
+        ]),
+      ))));
+      return const DeliveriesPage();
+    },
   );
 }
 
@@ -90,6 +129,7 @@ class DeliveriesPage extends StatelessWidget {
   Future<void> signOut() => db.auth.signOut();
   @override Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('TRACK • التوصيل'), actions: [
+      IconButton(tooltip: 'إعدادات الدخول', icon: const Icon(Icons.security), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SecuritySettingsPage()))),
       FutureBuilder<dynamic>(future: db.rpc('is_track_platform_admin'), builder: (context, snap) {
         if (snap.data == true) return IconButton(tooltip: 'إنشاء حساب موظف', icon: const Icon(Icons.person_add_alt_1), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CreateStaffPage())));
         return const SizedBox.shrink();
@@ -111,6 +151,63 @@ class DeliveriesPage extends StatelessWidget {
         });
       },
     ),
+  );
+}
+
+class SecuritySettingsPage extends StatefulWidget {
+  const SecuritySettingsPage({super.key});
+  @override State<SecuritySettingsPage> createState() => _SecuritySettingsPageState();
+}
+class _SecuritySettingsPageState extends State<SecuritySettingsPage> {
+  final _auth = LocalAuthentication();
+  bool _enabled = false, _loading = true, _supported = false;
+  String _methodLabel = 'بصمة الإصبع أو التعرف على الوجه حسب دعم الهاتف';
+  @override void initState() { super.initState(); _load(); }
+  Future<void> _load() async {
+    final prefs = await SharedPreferences.getInstance();
+    bool supported = false; List<BiometricType> types = [];
+    try { supported = await _auth.isDeviceSupported(); types = await _auth.getAvailableBiometrics(); } catch (_) {}
+    if (!mounted) return;
+    setState(() {
+      _enabled = prefs.getBool('track_biometric_enabled') ?? false;
+      _supported = supported && types.isNotEmpty;
+      if (types.contains(BiometricType.face)) _methodLabel = 'التعرف على الوجه';
+      else if (types.contains(BiometricType.fingerprint)) _methodLabel = 'بصمة الإصبع';
+      else if (types.contains(BiometricType.strong)) _methodLabel = 'التحقق البيومتري الآمن';
+      _loading = false;
+    });
+  }
+  Future<void> _setEnabled(bool value) async {
+    if (value) {
+      try {
+        final ok = await _auth.authenticate(
+          localizedReason: 'تحقق من هويتك لتفعيل الدخول بالبصمة أو الوجه',
+          options: const AuthenticationOptions(biometricOnly: true, stickyAuth: true),
+        );
+        if (!ok) return;
+      } catch (_) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تعذر استخدام التحقق البيومتري على هذا الهاتف.')));
+        return;
+      }
+    }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('track_biometric_enabled', value);
+    if (mounted) setState(() => _enabled = value);
+  }
+  @override Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('الأمان وتسجيل الدخول')),
+    body: _loading ? const Center(child: CircularProgressIndicator()) : ListView(padding: const EdgeInsets.all(18), children: [
+      Card(child: SwitchListTile(
+        secondary: Icon(_methodLabel.contains('وجه') ? Icons.face : Icons.fingerprint, size: 32),
+        title: const Text('الدخول بالبصمة أو الوجه'),
+        subtitle: Text(_supported ? 'متاح على هذا الهاتف: $_methodLabel' : 'هذا الهاتف لا يوفر تحققاً بيومترياً متاحاً داخل التطبيق.'),
+        value: _enabled && _supported,
+        onChanged: _supported ? _setEnabled : null,
+      )),
+      const SizedBox(height: 12),
+      const ListTile(leading: Icon(Icons.verified_user_outlined), title: Text('تسجيل الدخول لمرة واحدة'), subtitle: Text('تبقى جلسة حسابك محفوظة على هذا الجهاز عند إغلاق التطبيق وفتحه مجدداً. لن تحتاج إلى كلمة المرور كل مرة ما دامت الجلسة صالحة ولم تسجل الخروج.')),
+      const ListTile(leading: Icon(Icons.lock_outline), title: Text('حماية الحساب'), subtitle: Text('عند تفعيل التحقق البيومتري سيُطلب إثبات الهوية عند فتح التطبيق. يمكنك تعطيله من هذه الصفحة بعد فتح التطبيق.')),
+    ]),
   );
 }
 
