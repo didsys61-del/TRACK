@@ -1,47 +1,35 @@
-# TRACK — Multi-company Delivery Platform
+# TRACK — Railway PostgreSQL Edition
 
-Flutter Android app with Supabase Auth/Postgres/Realtime and a Railway HTTPS gateway.
+TRACK is a Flutter Android delivery app. Authentication and application data are served by the Railway Node.js API and PostgreSQL.
 
-## Login
-- All users sign in with a username and password. No public sign-up screen is provided.
-- The first platform administrator is created automatically by the Railway backend from `ADMIN_USERNAME` and `ADMIN_PASSWORD`.
-- The administrator creates employee (`dispatcher`) and delivery-driver (`courier`) accounts inside the app, assigning each to an active company.
-- Staff use only the username and password supplied by the administrator. Internally, usernames map to synthetic Supabase Auth emails ending in `@users.track.invalid`.
-- The initial administrator credentials are read from Railway variables. Changing `ADMIN_PASSWORD` updates that administrator's password on the next backend restart/deploy.
+## Railway backend variables
 
-## Railway variables
+Set the Railway backend service root directory to `/backend`.
 
-Set these on the Railway service that runs the `backend` directory:
+Required variables:
+- `DATABASE_URL`: Railway PostgreSQL reference variable. Keep secret.
+- `JWT_SECRET`: random secret of at least 32 characters.
+- `ADMIN_USERNAME`: initial platform administrator username (3–32 allowed characters).
+- `ADMIN_PASSWORD`: initial administrator password (at least 12 characters).
 
-| Variable | Value |
-|---|---|
-| `SUPABASE_URL` | `https://sfvegrfbsugjmnreaofl.supabase.co` |
-| `SUPABASE_PUBLISHABLE_KEY` | Supabase project's publishable key |
-| `SUPABASE_SERVICE_ROLE_KEY` | Supabase legacy service_role key; secret, server-side only |
-| `ADMIN_USERNAME` | Initial administrator username (3–32 lowercase letters/numbers/dot/underscore/hyphen) |
-| `ADMIN_PASSWORD` | Initial administrator password (at least 12 characters) |
+Optional: set `PGSSL=true` only if the selected PostgreSQL endpoint requires TLS. For Railway private networking, leave it unset unless logs indicate otherwise.
 
-Railway Root Directory: `/backend`. Start command: `npm start`. Railway supplies `PORT` automatically. Do not add an `ADMIN` or `PORT` variable manually.
+On startup, the backend initializes the tables idempotently and creates/updates the platform administrator. Passwords are stored as bcrypt hashes. Never put database URLs, JWT secrets, or admin passwords in GitHub or the APK.
 
-The backend automatically creates or updates the initial Auth user and grants the platform-admin role during startup. The SQL function `public.bootstrap_track_admin` is restricted to the Supabase `service_role`.
+## API endpoints
 
-## Initial setup
-1. Add the five variables above in Railway (do not share or commit their values).
-2. Deploy/redeploy the Railway backend.
-3. Wait for the deployment logs to show: `TRACK initial platform administrator is ready`.
-4. Sign in to the TRACK app using `ADMIN_USERNAME` and `ADMIN_PASSWORD`.
-5. Create/activate a delivery company before creating employee or courier accounts.
+- `GET /health`: API and database health.
+- `POST /api/auth/login`: username/password login.
+- `GET /api/auth/me`: current user.
+- `POST /api/auth/logout`: logout acknowledgement; Android also deletes its local token.
+- `GET /api/companies`: companies visible to the signed-in user.
+- `GET /api/deliveries`: deliveries visible to the signed-in user.
+- `POST /admin/users`: platform-admin-only staff/courier creation.
 
-## App endpoints and Android build
-- Supabase client URL: `https://sfvegrfbsugjmnreaofl.supabase.co`.
-- TRACK management API: `https://track-production-73dff5e9.up.railway.app`.
-- The APK build passes these as separate Dart defines: `SUPABASE_URL` and `TRACK_API_URL`.
-- GitHub Actions builds the APK on pushes to `main` affecting `lib/**`, `pubspec.yaml`, or the workflow file.
+The Flutter app stores its session token using Android secure storage and communicates only with the Railway API. Supabase is no longer initialized or included as a Flutter dependency.
 
-Never put the Supabase service role key in Flutter, the APK, or GitHub source.
+## Database
 
-## Security
-- The Railway `POST /admin/users` endpoint validates the caller's Supabase session and verifies `is_track_platform_admin()` before creating users.
-- Only `dispatcher` and `courier` accounts can be created from the app.
-- New users are assigned to the selected active company.
-- The Railway health endpoint is `/health`.
+Tables initialized: `users`, `profiles`, `companies`, `company_members`, `deliveries`, `delivery_events`, `courier_locations`, and `company_applications`.
+
+The database starts empty. A platform administrator can add companies from the app, then create staff and courier accounts. Delivery creation is not part of the current app screen set.

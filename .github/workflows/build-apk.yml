@@ -2,8 +2,10 @@ name: Build TRACK Android APK
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main, 'migration/**']
   push:
-    branches: [main]
+    branches: [main, 'migration/**']
     paths:
       - 'lib/**'
       - 'pubspec.yaml'
@@ -29,15 +31,15 @@ jobs:
         run: flutter create --platforms=android .
       - name: Install packages
         run: flutter pub get
+      - name: Analyze Dart code
+        run: flutter analyze --no-fatal-infos
       - name: Build release APK
         run: |
           flutter build apk --release \
-            --dart-define=SUPABASE_URL=https://sfvegrfbsugjmnreaofl.supabase.co \
-            --dart-define=SUPABASE_PUBLISHABLE_KEY=sb_publishable_PeONdb6E7-zpsExSjbuLpw_GTPHUy8V \
             --dart-define=TRACK_API_URL=https://track-production-73dff5e9.up.railway.app
       - name: Publish APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: TRACK-Android-APK
+          name: TRACK-Android-APK-v0.5.0
           path: build/app/outputs/flutter-apk/app-release.apk
           retention-days: 14
