@@ -179,7 +179,7 @@ class _CreateCompanyPageState extends State<CreateCompanyPage> {
   bool busy=false;String? error;
   Future<void> save() async {
     if(name.text.trim().length<2){setState(()=>error='أدخل اسم الشركة (حرفان على الأقل).');return;}
-    setState(()=>{busy=true,error=null});
+    setState(() { busy = true; error = null; });
     try {
       await apiPost('/admin/companies',{'name':name.text.trim(),'phone':phone.text.trim(),'address':address.text.trim()});
       if(mounted)Navigator.pop(context);
