@@ -5,7 +5,7 @@ on:
   push:
     branches: [main]
     paths:
-      - '**.dart'
+      - 'lib/**'
       - 'pubspec.yaml'
       - '.github/workflows/build-apk.yml'
 
@@ -16,30 +16,27 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      - name: Set up Java
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-      - name: Set up Flutter
-        uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
-      - name: Create Android platform files
+      - name: Generate Android project
         run: flutter create --platforms=android .
-      - name: Install dependencies
+      - name: Install packages
         run: flutter pub get
       - name: Build release APK
         run: |
           flutter build apk --release \
-            --dart-define=SUPABASE_URL="${{ vars.SUPABASE_URL }}" \
-            --dart-define=SUPABASE_PUBLISHABLE_KEY="${{ vars.SUPABASE_PUBLISHABLE_KEY }}"
-      - name: Upload APK
+            --dart-define=SUPABASE_URL=https://sfvegrfbsugjmnreaofl.supabase.co \
+            --dart-define=SUPABASE_PUBLISHABLE_KEY=sb_publishable_PeONdb6E7-zpsExSjbuLpw_GTPHUy8V
+      - name: Publish APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: TRACK-android-apk
+          name: TRACK-Android-APK
           path: build/app/outputs/flutter-apk/app-release.apk
           retention-days: 14
