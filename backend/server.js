@@ -45,6 +45,13 @@ async function createManagedUser(req, res) {
   if (!['courier','dispatcher'].includes(role)) return send(res, 400, {error:'Role must be courier or dispatcher'});
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(companyId)) return send(res, 400, {error:'Choose a valid company'});
 
+  const companyCheck = await fetch(upstream + '/rest/v1/companies?id=eq.' + encodeURIComponent(companyId) + '&is_active=eq.true&select=id', {
+    headers:{apikey:serviceRoleKey, authorization:'Bearer '+serviceRoleKey}
+  });
+  if (!companyCheck.ok) return send(res, 502, {error:'Could not verify the selected company'});
+  const activeCompanies = await companyCheck.json();
+  if (!Array.isArray(activeCompanies) || activeCompanies.length !== 1) return send(res, 400, {error:'The selected company is not active'});
+
   const email = username + '@users.track.invalid';
   const createResponse = await fetch(upstream + '/auth/v1/admin/users', {
     method:'POST',
