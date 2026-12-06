@@ -121,7 +121,7 @@ class _CreateStaffPageState extends State<CreateStaffPage> {
     try {
       final session = db.auth.currentSession;
       if (session == null) throw Exception('انتهت جلسة المسؤول، سجّل الدخول مجدداً.');
-      final response = await http.post(Uri.parse('${apiUrl.isEmpty ? url : apiUrl}/admin/users'),
+      final response = await http.post(Uri.parse('$apiUrl/admin/users'),
         headers: {'content-type':'application/json','authorization':'Bearer ${session.accessToken}'},
         body: jsonEncode({'username':name,'password':pass,'role':role,'company_id':companyId}));
       final data = jsonDecode(response.body) as Map<String,dynamic>;
