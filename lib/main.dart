@@ -133,8 +133,11 @@ class DeliveriesPage extends StatelessWidget {
       IconButton(tooltip: 'إعدادات الدخول', icon: const Icon(Icons.security), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SecuritySettingsPage()))),
       const TrackFeatureMenu(),
       FutureBuilder<dynamic>(future: db.rpc('is_track_platform_admin'), builder: (context, snap) {
-        if (snap.data == true) return IconButton(tooltip: 'إنشاء حساب موظف', icon: const Icon(Icons.person_add_alt_1), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CreateStaffPage())));
-        return const SizedBox.shrink();
+        if (snap.data != true) return const SizedBox.shrink();
+        return Row(mainAxisSize: MainAxisSize.min, children: [
+          IconButton(tooltip: 'إنشاء شركة', icon: const Icon(Icons.business_outlined), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CreateCompanyPage()))),
+          IconButton(tooltip: 'إنشاء حساب موظف', icon: const Icon(Icons.person_add_alt_1), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CreateStaffPage()))),
+        ]);
       }),
       IconButton(onPressed: signOut, icon: const Icon(Icons.logout)),
     ]),
@@ -209,6 +212,70 @@ class _SecuritySettingsPageState extends State<SecuritySettingsPage> {
       const SizedBox(height: 12),
       const ListTile(leading: Icon(Icons.verified_user_outlined), title: Text('تسجيل الدخول لمرة واحدة'), subtitle: Text('تبقى جلسة حسابك محفوظة على هذا الجهاز عند إغلاق التطبيق وفتحه مجدداً. لن تحتاج إلى كلمة المرور كل مرة ما دامت الجلسة صالحة ولم تسجل الخروج.')),
       const ListTile(leading: Icon(Icons.lock_outline), title: Text('حماية الحساب'), subtitle: Text('عند تفعيل التحقق البيومتري سيُطلب إثبات الهوية عند فتح التطبيق. يمكنك تعطيله من هذه الصفحة بعد فتح التطبيق.')),
+    ]),
+  );
+}
+
+
+class CreateCompanyPage extends StatefulWidget {
+  const CreateCompanyPage({super.key});
+  @override State<CreateCompanyPage> createState() => _CreateCompanyPageState();
+}
+class _CreateCompanyPageState extends State<CreateCompanyPage> {
+  final name = TextEditingController(), address = TextEditingController(), phone = TextEditingController();
+  bool busy = false;
+  String? error;
+  Future<void> create() async {
+    final companyName = name.text.trim();
+    if (companyName.length < 2) { setState(() => error = 'أدخل اسم الشركة.'); return; }
+    setState(() { busy = true; error = null; });
+    try {
+      final user = db.auth.currentUser;
+      if (user == null) throw Exception('انتهت جلسة الدخول.');
+      final existing = await db.from('profiles').select('id').eq('id', user.id).maybeSingle();
+      if (existing == null) {
+        final metadata = user.userMetadata ?? <String, dynamic>{};
+        final username = (metadata['username'] ?? user.email?.split('@').first ?? 'admin').toString();
+        final fullName = (metadata['full_name'] ?? username).toString();
+        await db.from('profiles').insert({'id': user.id, 'username': username, 'full_name': fullName});
+      }
+      final slug = 'track-' + DateTime.now().millisecondsSinceEpoch.toString();
+      final company = await db.from('companies').insert({
+        'name': companyName,
+        'slug': slug,
+        'address': address.text.trim().isEmpty ? null : address.text.trim(),
+        'support_phone': phone.text.trim().isEmpty ? null : phone.text.trim(),
+        'is_active': true,
+      }).select('id').single();
+      await db.from('company_members').insert({
+        'company_id': company['id'],
+        'user_id': user.id,
+        'role': 'owner',
+        'is_active': true,
+      });
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم إنشاء الشركة وربط حسابك كمالك لها.')));
+      Navigator.pop(context);
+    } catch (e) {
+      if (mounted) setState(() => error = e.toString().replaceFirst('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+  @override void dispose() { name.dispose(); address.dispose(); phone.dispose(); super.dispose(); }
+  @override Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('إنشاء شركة توصيل')),
+    body: ListView(padding: const EdgeInsets.all(18), children: [
+      const Text('أنشئ الشركة الأولى، وسيتم ربط حساب المدير الحالي بها كمالك. لن يتم تعديل أو حذف أي شركة أو بيانات موجودة.'),
+      const SizedBox(height: 16),
+      TextField(controller: name, decoration: const InputDecoration(labelText: 'اسم الشركة', border: OutlineInputBorder())),
+      const SizedBox(height: 12),
+      TextField(controller: address, decoration: const InputDecoration(labelText: 'العنوان (اختياري)', border: OutlineInputBorder())),
+      const SizedBox(height: 12),
+      TextField(controller: phone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'رقم الهاتف (اختياري)', border: OutlineInputBorder())),
+      if (error != null) Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: Text(error!, style: const TextStyle(color: Colors.red))),
+      const SizedBox(height: 16),
+      FilledButton(onPressed: busy ? null : create, child: Text(busy ? 'جارٍ إنشاء الشركة...' : 'إنشاء الشركة وربط حسابي')),
     ]),
   );
 }
