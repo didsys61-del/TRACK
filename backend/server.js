@@ -1,141 +1,38 @@
-const http = require('node:http');
-const httpProxy = require('http-proxy');
-
-const upstream = process.env.SUPABASE_URL;
-const publishableKey = process.env.SUPABASE_PUBLISHABLE_KEY;
-const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-const adminUsername = String(process.env.ADMIN_USERNAME || '').trim().toLowerCase();
-const adminPassword = String(process.env.ADMIN_PASSWORD || '');
-if (!upstream || !/^https:\/\//i.test(upstream)) throw new Error('SUPABASE_URL must be an HTTPS URL');
-
-const proxy = httpProxy.createProxyServer({ target: upstream, changeOrigin: true, secure: true, ws: true, xfwd: true });
-proxy.on('error', (err, req, res) => {
-  console.error('Upstream proxy error:', err.message);
-  if (res && !res.headersSent) { res.writeHead(502, {'content-type':'application/json'}); res.end(JSON.stringify({error:'Upstream service temporarily unavailable'})); }
-  else if (res && typeof res.destroy === 'function') res.destroy();
-});
-
-async function ensurePlatformAdmin() {
-  if (!adminUsername || !adminPassword) {
-    console.warn('ADMIN_USERNAME or ADMIN_PASSWORD is missing; initial admin bootstrap skipped.');
-    return;
-  }
-  if (!publishableKey || !serviceRoleKey) throw new Error('Supabase admin keys are missing');
-  if (!/^[a-z0-9][a-z0-9._-]{2,31}$/.test(adminUsername)) throw new Error('ADMIN_USERNAME must be 3-32 lowercase letters, numbers, dot, underscore or hyphen');
-  if (adminPassword.length < 12) throw new Error('ADMIN_PASSWORD must be at least 12 characters');
-
-  const email = adminUsername + '@users.track.invalid';
-  const headers = {apikey:serviceRoleKey, authorization:'Bearer '+serviceRoleKey, 'content-type':'application/json'};
-  let response = await fetch(upstream + '/auth/v1/admin/users', {
-    method:'POST', headers,
-    body:JSON.stringify({email, password:adminPassword, email_confirm:true, user_metadata:{username:adminUsername, full_name:adminUsername, track_role:'platform_admin'}})
-  });
-  let user;
-  if (response.ok) {
-    user = await response.json();
-    user = user.user || user;
-  } else {
-    const failure = await response.json();
-    if (response.status !== 422 && response.status !== 409) {
-      throw new Error('Could not create initial admin: ' + (failure.msg || failure.message || failure.error_description || response.status));
-    }
-    const listResponse = await fetch(upstream + '/auth/v1/admin/users?page=1&per_page=1000', {headers});
-    if (!listResponse.ok) throw new Error('Could not find the existing initial admin');
-    const listed = await listResponse.json();
-    const users = listed.users || listed;
-    user = Array.isArray(users) ? users.find(x => String(x.email || '').toLowerCase() === email) : null;
-    if (!user) throw new Error('The configured ADMIN_USERNAME is already in use by another account');
-    const updateResponse = await fetch(upstream + '/auth/v1/admin/users/' + user.id, {
-      method:'PUT', headers,
-      body:JSON.stringify({password:adminPassword, email_confirm:true, user_metadata:{...(user.user_metadata || {}), username:adminUsername, full_name:adminUsername, track_role:'platform_admin'}})
-    });
-    if (!updateResponse.ok) throw new Error('Could not update the configured initial admin password');
-    const updated = await updateResponse.json();
-    user = updated.user || updated;
-  }
-
-  if (!user || !user.id) throw new Error('Supabase did not return the initial admin user ID');
-  const grantResponse = await fetch(upstream + '/rest/v1/rpc/bootstrap_track_admin', {
-    method:'POST', headers, body:JSON.stringify({p_user_id:user.id})
-  });
-  if (!grantResponse.ok) throw new Error('Could not grant TRACK platform administrator role: ' + await grantResponse.text());
-  console.log('TRACK initial platform administrator is ready:', adminUsername);
-}
-
-function send(res, status, data) {
-  res.writeHead(status, {'content-type':'application/json; charset=utf-8','cache-control':'no-store'});
-  res.end(JSON.stringify(data));
-}
-async function readJson(req) {
-  let body=''; for await (const chunk of req) { body += chunk; if (body.length > 16000) throw new Error('Request too large'); }
-  return JSON.parse(body || '{}');
-}
-async function createManagedUser(req, res) {
-  if (!publishableKey || !serviceRoleKey) return send(res, 503, {error:'Server auth keys are not configured'});
-  const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
-  if (!token) return send(res, 401, {error:'Authentication required'});
-  const userResponse = await fetch(upstream + '/auth/v1/user', {headers:{apikey:publishableKey, authorization:'Bearer '+token}});
-  if (!userResponse.ok) return send(res, 401, {error:'Invalid or expired session'});
-  const caller = await userResponse.json();
-
-  const adminResponse = await fetch(upstream + '/rest/v1/rpc/is_track_platform_admin', {
-    method:'POST', headers:{apikey:publishableKey, authorization:'Bearer '+token, 'content-type':'application/json'}, body:'{}'
-  });
-  if (!adminResponse.ok || await adminResponse.json() !== true) return send(res, 403, {error:'Only TRACK platform administrators can create accounts'});
-
-  let input;
-  try { input = await readJson(req); } catch (_) { return send(res, 400, {error:'Invalid request body'}); }
-  const username = String(input.username || '').trim().toLowerCase();
-  const password = String(input.password || '');
-  const role = String(input.role || '');
-  const companyId = String(input.company_id || '');
-  if (!/^[a-z0-9][a-z0-9._-]{2,31}$/.test(username)) return send(res, 400, {error:'Username must be 3-32 characters: letters, numbers, dot, underscore or hyphen'});
-  if (password.length < 10) return send(res, 400, {error:'Password must be at least 10 characters'});
-  if (!['courier','dispatcher'].includes(role)) return send(res, 400, {error:'Role must be courier or dispatcher'});
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(companyId)) return send(res, 400, {error:'Choose a valid company'});
-
-  const companyCheck = await fetch(upstream + '/rest/v1/companies?id=eq.' + encodeURIComponent(companyId) + '&is_active=eq.true&select=id', {
-    headers:{apikey:serviceRoleKey, authorization:'Bearer '+serviceRoleKey}
-  });
-  if (!companyCheck.ok) return send(res, 502, {error:'Could not verify the selected company'});
-  const activeCompanies = await companyCheck.json();
-  if (!Array.isArray(activeCompanies) || activeCompanies.length !== 1) return send(res, 400, {error:'The selected company is not active'});
-
-  const email = username + '@users.track.invalid';
-  const createResponse = await fetch(upstream + '/auth/v1/admin/users', {
-    method:'POST',
-    headers:{apikey:serviceRoleKey, authorization:'Bearer '+serviceRoleKey, 'content-type':'application/json'},
-    body:JSON.stringify({email, password, email_confirm:true, user_metadata:{username, full_name:username}})
-  });
-  const created = await createResponse.json();
-  if (!createResponse.ok) return send(res, createResponse.status, {error:created.msg || created.message || created.error_description || 'Could not create user'});
-  const userId = created.id || created.user?.id;
-  if (!userId) return send(res, 502, {error:'Auth created a user but returned no user ID'});
-
-  const membershipResponse = await fetch(upstream + '/rest/v1/company_members', {
-    method:'POST',
-    headers:{apikey:serviceRoleKey, authorization:'Bearer '+serviceRoleKey, 'content-type':'application/json', Prefer:'return=minimal'},
-    body:JSON.stringify({company_id:companyId,user_id:userId,role,is_active:true})
-  });
-  if (!membershipResponse.ok) {
-    await fetch(upstream + '/auth/v1/admin/users/' + userId, {method:'DELETE',headers:{apikey:serviceRoleKey,authorization:'Bearer '+serviceRoleKey}});
-    const err = await membershipResponse.text();
-    console.error('Membership insert failed; rolled back user:', err);
-    return send(res, 400, {error:'Account could not be assigned to the selected company'});
-  }
-  console.log('Managed account created by platform admin:', caller.id, 'role:', role);
-  return send(res, 201, {ok:true, username, role, user_id:userId});
-}
-
-const server = http.createServer(async (req, res) => {
-  if (req.url === '/health' || req.url === '/healthz') return send(res, 200, {status:'ok',service:'TRACK HTTPS gateway'});
-  if (req.method === 'POST' && req.url === '/admin/users') {
-    try { return await createManagedUser(req,res); }
-    catch (err) { console.error('Admin user creation error:',err.message); return send(res,500,{error:'Unexpected server error'}); }
-  }
-  proxy.web(req,res);
-});
-server.on('upgrade',(req,socket,head)=>proxy.ws(req,socket,head));
-ensurePlatformAdmin().catch(err => console.error('TRACK admin bootstrap failed:', err.message)).finally(() => {
-  server.listen(Number(process.env.PORT || 3000),'0.0.0.0',()=>console.log('TRACK HTTPS gateway listening'));
-});
+'use strict';
+const express=require('express'),helmet=require('helmet'),rateLimit=require('express-rate-limit'),bcrypt=require('bcryptjs'),jwt=require('jsonwebtoken'),{Pool}=require('pg');
+for(const k of ['DATABASE_URL','JWT_SECRET'])if(!process.env[k])throw new Error(k+' is required');
+if(process.env.JWT_SECRET.length<32)throw new Error('JWT_SECRET must be at least 32 characters');
+const pool=new Pool({connectionString:process.env.DATABASE_URL,max:10,connectionTimeoutMillis:10000,...(process.env.PGSSL==='true'?{ssl:{rejectUnauthorized:false}}:{})});
+pool.on('error',e=>console.error('PostgreSQL pool error:',e.message));
+const schema=`
+CREATE TABLE IF NOT EXISTS users(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),username varchar(32) NOT NULL UNIQUE,password_hash text NOT NULL,full_name text NOT NULL DEFAULT '',role text NOT NULL DEFAULT 'staff' CHECK(role IN('platform_admin','staff')),is_active boolean NOT NULL DEFAULT true,created_at timestamptz NOT NULL DEFAULT now(),updated_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS profiles(user_id uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,full_name text NOT NULL DEFAULT '',phone text,avatar_url text,created_at timestamptz NOT NULL DEFAULT now(),updated_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS companies(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),name text NOT NULL,phone text,address text,is_active boolean NOT NULL DEFAULT true,created_at timestamptz NOT NULL DEFAULT now(),updated_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS company_members(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),company_id uuid NOT NULL REFERENCES companies(id) ON DELETE CASCADE,user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,role text NOT NULL CHECK(role IN('dispatcher','courier')),is_active boolean NOT NULL DEFAULT true,created_at timestamptz NOT NULL DEFAULT now(),UNIQUE(company_id,user_id));
+CREATE INDEX IF NOT EXISTS company_members_user_idx ON company_members(user_id) WHERE is_active=true;
+CREATE TABLE IF NOT EXISTS deliveries(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),company_id uuid NOT NULL REFERENCES companies(id),created_by uuid REFERENCES users(id) ON DELETE SET NULL,courier_id uuid REFERENCES users(id) ON DELETE SET NULL,tracking_number text NOT NULL UNIQUE,customer_name text,customer_phone text,pickup_address text,dropoff_address text NOT NULL DEFAULT '',notes text,status text NOT NULL DEFAULT 'pending',created_at timestamptz NOT NULL DEFAULT now(),updated_at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS deliveries_company_created_idx ON deliveries(company_id,created_at DESC);
+CREATE TABLE IF NOT EXISTS delivery_events(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),delivery_id uuid NOT NULL REFERENCES deliveries(id) ON DELETE CASCADE,user_id uuid REFERENCES users(id) ON DELETE SET NULL,status text,description text,latitude double precision,longitude double precision,created_at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS delivery_events_delivery_idx ON delivery_events(delivery_id,created_at DESC);
+CREATE TABLE IF NOT EXISTS courier_locations(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),courier_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,company_id uuid REFERENCES companies(id) ON DELETE CASCADE,latitude double precision NOT NULL,longitude double precision NOT NULL,recorded_at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS courier_locations_courier_idx ON courier_locations(courier_id,recorded_at DESC);
+CREATE TABLE IF NOT EXISTS company_applications(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),company_name text NOT NULL,contact_name text,phone text,email text,address text,status text NOT NULL DEFAULT 'pending',notes text,created_at timestamptz NOT NULL DEFAULT now(),updated_at timestamptz NOT NULL DEFAULT now());
+`;
+const app=express();app.disable('x-powered-by');app.use(helmet());app.use(express.json({limit:'32kb'}));
+app.use('/api/auth/login',rateLimit({windowMs:900000,limit:10,standardHeaders:true,legacyHeaders:false}));app.use('/admin',rateLimit({windowMs:900000,limit:30,standardHeaders:true,legacyHeaders:false}));
+const fail=(res,status,error)=>res.status(status).json({error}),valid=u=>/^[a-z0-9][a-z0-9._-]{2,31}$/.test(u);
+const tokenFor=u=>jwt.sign({sub:u.id},process.env.JWT_SECRET,{expiresIn:'12h',issuer:'track-api',audience:'track-app'});
+async function auth(req,res,next){try{const t=(req.get('authorization')||'').match(/^Bearer\\s+(.+)$/i)?.[1];if(!t)return fail(res,401,'Authentication required');const c=jwt.verify(t,process.env.JWT_SECRET,{issuer:'track-api',audience:'track-app'});const q=await pool.query('SELECT id,username,full_name,role,is_active FROM users WHERE id=$1',[c.sub]);if(!q.rowCount||!q.rows[0].is_active)return fail(res,401,'Session invalid or user inactive');req.user=q.rows[0];next()}catch(e){if(['JsonWebTokenError','TokenExpiredError'].includes(e.name))return fail(res,401,'Session invalid or expired');next(e)}}
+const admin=(req,res,next)=>req.user.role==='platform_admin'?next():fail(res,403,'Platform administrator access required');
+app.get('/health',async(_q,s)=>{try{await pool.query('SELECT 1');s.json({status:'ok',service:'TRACK API',database:'connected'})}catch(e){console.error(e.message);fail(s,503,'Database unavailable')}});
+app.get('/healthz',(_q,s)=>s.json({status:'ok',service:'TRACK API'}));
+app.post('/api/auth/login',async(req,res,next)=>{try{const username=String(req.body?.username||'').trim().toLowerCase(),password=String(req.body?.password||'');if(!valid(username)||!password)return fail(res,400,'Enter a valid username and password');const q=await pool.query('SELECT id,username,full_name,password_hash,role,is_active FROM users WHERE username=$1',[username]),u=q.rows[0];if(!u||!u.is_active||!(await bcrypt.compare(password,u.password_hash)))return fail(res,401,'اسم المستخدم أو كلمة المرور غير صحيحة');const token=tokenFor(u);delete u.password_hash;res.json({token,user:u})}catch(e){next(e)}});
+app.get('/api/auth/me',auth,(req,res)=>res.json({user:req.user}));
+app.post('/api/auth/logout',auth,(_req,res)=>res.json({ok:true}));
+app.get('/api/companies',auth,async(req,res,next)=>{try{const q=req.user.role==='platform_admin'?await pool.query('SELECT id,name,phone,address,is_active FROM companies WHERE is_active=true ORDER BY name'):await pool.query('SELECT c.id,c.name,c.phone,c.address,c.is_active FROM companies c JOIN company_members m ON m.company_id=c.id WHERE m.user_id=$1 AND m.is_active=true AND c.is_active=true ORDER BY c.name',[req.user.id]);res.json({companies:q.rows})}catch(e){next(e)}});
+app.get('/api/deliveries',auth,async(req,res,next)=>{try{const q=req.user.role==='platform_admin'?await pool.query('SELECT d.id,d.company_id,d.courier_id,d.tracking_number,d.customer_name,d.customer_phone,d.pickup_address,d.dropoff_address,d.notes,d.status,d.created_at,d.updated_at FROM deliveries d ORDER BY d.created_at DESC LIMIT 500'):await pool.query("SELECT DISTINCT d.id,d.company_id,d.courier_id,d.tracking_number,d.customer_name,d.customer_phone,d.pickup_address,d.dropoff_address,d.notes,d.status,d.created_at,d.updated_at FROM deliveries d JOIN company_members m ON m.company_id=d.company_id WHERE m.user_id=$1 AND m.is_active=true AND (m.role='dispatcher' OR d.courier_id=$1) ORDER BY d.created_at DESC LIMIT 500",[req.user.id]);res.json({deliveries:q.rows})}catch(e){next(e)}});
+app.post('/admin/users',auth,admin,async(req,res,next)=>{const username=String(req.body?.username||'').trim().toLowerCase(),password=String(req.body?.password||''),role=String(req.body?.role||''),companyId=String(req.body?.company_id||'');if(!valid(username))return fail(res,400,'Username must be 3-32 characters');if(password.length<10)return fail(res,400,'Password must be at least 10 characters');if(!['courier','dispatcher'].includes(role))return fail(res,400,'Role must be courier or dispatcher');try{const co=await pool.query('SELECT id FROM companies WHERE id=$1 AND is_active=true',[companyId]);if(!co.rowCount)return fail(res,400,'The selected company is not active');const hash=await bcrypt.hash(password,12),c=await pool.connect();try{await c.query('BEGIN');const r=await c.query("INSERT INTO users(username,password_hash,full_name,role) VALUES($1,$2,$1,'staff') RETURNING id,username",[username,hash]);const u=r.rows[0];await c.query('INSERT INTO profiles(user_id,full_name) VALUES($1,$2)',[u.id,username]);await c.query('INSERT INTO company_members(company_id,user_id,role) VALUES($1,$2,$3)',[companyId,u.id,role]);await c.query('COMMIT');res.status(201).json({ok:true,username:u.username,role,user_id:u.id})}catch(e){await c.query('ROLLBACK');if(e.code==='23505')return fail(res,409,'اسم المستخدم مستخدم مسبقاً');throw e}finally{c.release()}}catch(e){next(e)}});
+app.use((e,_q,s,_n)=>{console.error('TRACK API error:',e.message);if(!s.headersSent)s.status(500).json({error:'Unexpected server error'})});
+async function bootstrap(){const username=String(process.env.ADMIN_USERNAME||'').trim().toLowerCase(),password=String(process.env.ADMIN_PASSWORD||'');if(!username||!password){console.warn('ADMIN_USERNAME/ADMIN_PASSWORD missing; admin bootstrap skipped');return}if(!valid(username)||password.length<12)throw new Error('ADMIN_USERNAME format or ADMIN_PASSWORD length is invalid');const hash=await bcrypt.hash(password,12);await pool.query("INSERT INTO users(username,password_hash,full_name,role,is_active) VALUES($1,$2,$1,'platform_admin',true) ON CONFLICT(username) DO UPDATE SET password_hash=EXCLUDED.password_hash,role='platform_admin',is_active=true,updated_at=now()",[username,hash]);const u=await pool.query('SELECT id FROM users WHERE username=$1',[username]);await pool.query('INSERT INTO profiles(user_id,full_name) VALUES($1,$2) ON CONFLICT(user_id) DO UPDATE SET full_name=EXCLUDED.full_name,updated_at=now()',[u.rows[0].id,username]);console.log('TRACK platform administrator ready:',username)}
+(async()=>{try{await pool.query(schema);await bootstrap();const port=Number(process.env.PORT||3000);app.listen(port,'0.0.0.0',()=>console.log('TRACK API listening on',port))}catch(e){console.error('TRACK startup failed:',e.message);process.exit(1)}})();
+process.on('SIGTERM',async()=>{await pool.end();process.exit(0)});
