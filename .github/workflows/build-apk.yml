@@ -38,38 +38,14 @@ jobs:
           sed -i '/<application/i\\    <uses-permission android:name="android.permission.USE_BIOMETRIC" />' android/app/src/main/AndroidManifest.xml
           sed -i '/<application/i\\    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />' android/app/src/main/AndroidManifest.xml
           sed -i '/<application/i\\    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />' android/app/src/main/AndroidManifest.xml
-      - name: Cache Gradle dependencies
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
-          restore-keys: |
-            gradle-${{ runner.os }}-
       - name: Install packages
         run: flutter pub get
       - name: Build release APK
-        shell: bash
         run: |
-          set +e
-          for attempt in 1 2 3 4; do
-            echo "APK build attempt $attempt of 4"
-            flutter build apk --release \
-              --dart-define=SUPABASE_URL="$SUPABASE_URL" \
-              --dart-define=SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY" \
-              --dart-define=TRACK_API_URL="$TRACK_API_URL"
-            result=$?
-            if [ "$result" -eq 0 ]; then
-              exit 0
-            fi
-            if [ "$attempt" -lt 4 ]; then
-              wait_seconds=$((attempt * 30))
-              echo "Build failed; waiting $wait_seconds seconds before retry."
-              sleep "$wait_seconds"
-            fi
-          done
-          exit "$result"
+          flutter build apk --release \
+            --dart-define=SUPABASE_URL="$SUPABASE_URL" \
+            --dart-define=SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY" \
+            --dart-define=TRACK_API_URL="$TRACK_API_URL"
       - name: Publish APK artifact
         uses: actions/upload-artifact@v4
         with:
