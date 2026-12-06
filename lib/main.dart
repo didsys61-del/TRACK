@@ -78,9 +78,9 @@ class _LoginPageState extends State<LoginPage> {
   Future<void> submit() async {
     final name=username.text.trim().toLowerCase();
     if(!RegExp(r'^[a-z0-9][a-z0-9._-]{2,31}$').hasMatch(name)){setState(()=>error='أدخل اسم مستخدم صحيحاً (3 إلى 32 حرفاً).');return;}
-    setState(()=>{busy=true,error=null});
+    setState(() { busy = true; error = null; });
     final result=await auth.login(name,password.text);
-    if(mounted)setState(()=>{busy=false,error=result});
+    if(mounted)setState(() { busy = false; error = result; });
   }
   @override void dispose(){username.dispose();password.dispose();super.dispose();}
   @override Widget build(BuildContext context)=>Scaffold(body:SafeArea(child:Center(child:SingleChildScrollView(padding:const EdgeInsets.all(24),child:ConstrainedBox(
@@ -133,7 +133,7 @@ class _CreateStaffPageState extends State<CreateStaffPage> {
     if(!RegExp(r'^[a-z0-9][a-z0-9._-]{2,31}$').hasMatch(name)){setState(()=>error='اسم المستخدم يجب أن يكون من 3 إلى 32 حرفاً.');return;}
     if(pass.length<10){setState(()=>error='كلمة المرور يجب ألا تقل عن 10 أحرف.');return;}
     if(companyId==null){setState(()=>error='اختر شركة التوصيل أولاً.');return;}
-    setState(()=>{busy=true,error=null});
+    setState(() { busy = true; error = null; });
     try {
       await apiPost('/admin/users',{'username':name,'password':pass,'role':role,'company_id':companyId});
       if(!mounted)return;
