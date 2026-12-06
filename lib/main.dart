@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:local_auth/local_auth.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'track_features.dart';
 
 const url = String.fromEnvironment('SUPABASE_URL');
 const key = String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY');
@@ -130,6 +131,7 @@ class DeliveriesPage extends StatelessWidget {
   @override Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('TRACK • التوصيل'), actions: [
       IconButton(tooltip: 'إعدادات الدخول', icon: const Icon(Icons.security), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SecuritySettingsPage()))),
+      const TrackFeatureMenu(),
       FutureBuilder<dynamic>(future: db.rpc('is_track_platform_admin'), builder: (context, snap) {
         if (snap.data == true) return IconButton(tooltip: 'إنشاء حساب موظف', icon: const Icon(Icons.person_add_alt_1), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CreateStaffPage())));
         return const SizedBox.shrink();
