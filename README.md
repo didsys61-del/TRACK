@@ -1,48 +1,39 @@
 # TRACK — Multi-company Delivery Platform
 
-Flutter starter for TRACK, a multi-company delivery platform backed by Supabase.
+Flutter Android app with Supabase Auth/Postgres/Realtime and a Railway HTTPS gateway.
 
-## Stack
-- Flutter / Dart
-- Supabase Auth, PostgreSQL, Row Level Security and Realtime
-- Supabase Flutter 2.18.3
+## Login model
+- There is no public account-registration screen in the app.
+- The first platform administrator is bootstrapped once through Supabase Dashboard (see below).
+- Platform administrators create staff accounts from inside TRACK using a username and password.
+- Staff roles supported by the account-creation screen: dispatcher (employee) and courier (delivery driver).
+- Each staff account must be assigned to an active delivery company.
+- Usernames are converted internally to synthetic Supabase Auth emails ending in `@users.track.invalid`; staff only use their username and password.
 
-## Configure and run
-Use the Supabase project URL and **publishable** key. Never put a Supabase secret/service-role key in a mobile app.
+## Railway environment variables
+Configure these in Railway for the `backend` service:
+- `SUPABASE_URL`: the Supabase project URL.
+- `SUPABASE_PUBLISHABLE_KEY`: the project's publishable key; used to validate the signed-in administrator.
+- `SUPABASE_SERVICE_ROLE_KEY`: the legacy service_role key, stored only as a Railway secret. Never put it in Flutter or GitHub source.
 
-```bash
-flutter create --platforms=android,ios .
-flutter pub get
-flutter run \
-  --dart-define=SUPABASE_URL=https://sfvegrfbsugjmnreaofl.supabase.co \
-  --dart-define=SUPABASE_PUBLISHABLE_KEY=YOUR_SUPABASE_PUBLISHABLE_KEY
-```
+Railway Root Directory: `/backend`. Start command: `npm start`. Railway provides `PORT`.
 
-## Included app features
-- Email/password registration and sign-in
-- Customer delivery creation and live delivery list
-- Delivery tracking detail with live courier-coordinate updates
-- Delivery-company application form and application status list
-- Super Admin screen for reviewing company applications, approving/rejecting applications, and listing companies
+## One-time first administrator setup
+1. In Supabase Dashboard > Authentication > Users, add the initial admin with email `admin@users.track.invalid`, set a strong password, and confirm the user.
+2. Open `supabase/bootstrap_first_admin.sql` in SQL Editor and run it.
+3. Sign in to TRACK using username `admin` and the password you just set.
+4. Create/activate at least one delivery company before creating staff accounts.
 
-## Supabase backend
-The connected Supabase project contains seven public tables: profiles, companies, company_members, deliveries, delivery_events, courier_locations, and company_applications. RLS is enabled on all seven. Realtime is enabled for deliveries, delivery_events and courier_locations.
+This manual bootstrap is deliberately separate from public app registration. Ordinary users cannot grant themselves platform-admin access.
 
-## Bootstrap the first Super Admin
-1. Create your normal TRACK account in the app (email/password).
-2. Open Supabase Dashboard → SQL Editor.
-3. Open `supabase/bootstrap_first_admin.sql`, replace `REPLACE_WITH_YOUR_LOGIN_EMAIL` with the email used for your TRACK account, and run it.
-4. Sign out and sign back in, then open the shield/admin icon in TRACK.
+## Build Android APK
+GitHub Actions builds the APK on pushes to `main`. It uses:
+- `SUPABASE_URL=https://track-production-73dff5e9.up.railway.app`
+- `SUPABASE_PUBLISHABLE_KEY` as a Flutter build define.
 
-This bootstrap step is deliberately manual: ordinary app users must not be able to grant themselves platform-admin privileges. Never share your password, service-role key or secret key.
+Never place the Supabase service role key in the app or build workflow.
 
-## Remaining production work
-- Company owner/dispatcher/courier management screens
-- Courier assignment and courier-side delivery workflow
-- Google Maps rendering, geocoding and route/ETA services
-- Background GPS capture with Android location permissions and foreground service
-- Push notifications (FCM) and notification preferences
-- Production testing, Flutter analysis/tests and store signing
-
-## Build verification
-Flutter/Dart SDK was not available in the preparation environment. Run `flutter analyze` and `flutter test` before release.
+## Security notes
+- The Railway `POST /admin/users` endpoint verifies the caller's Supabase session and checks `is_track_platform_admin()` before using the service role key.
+- User creation is restricted to `dispatcher` and `courier`, and the new user is assigned to the selected active company.
+- The Railway health endpoint is `/health`.
