@@ -32,4 +32,4 @@ The Flutter app stores its session token using Android secure storage and commun
 
 Tables initialized: `users`, `profiles`, `companies`, `company_members`, `deliveries`, `delivery_events`, `courier_locations`, and `company_applications`.
 
-The database starts empty. Add company records before using the staff creation screen. The current app repository has no company-creation or delivery-creation screen.
+The database starts empty. A platform administrator can add companies from the app, then create staff and courier accounts. Delivery creation is not part of the current app screen set.
