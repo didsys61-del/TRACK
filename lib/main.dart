@@ -11,6 +11,16 @@ final db = Supabase.instance.client;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (!url.startsWith('https://')) {
+    throw StateError(
+      'SUPABASE_URL must use HTTPS',
+    );
+  }
+  if (key.isEmpty) {
+    throw StateError(
+      'SUPABASE_PUBLISHABLE_KEY is required',
+    );
+  }
   await Supabase.initialize(url: url, publishableKey: key);
   runApp(const TrackApp());
 }

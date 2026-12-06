@@ -37,11 +37,28 @@ The backend automatically creates or updates the initial Auth user and grants th
 - TRACK management API: `https://track-production-73dff5e9.up.railway.app`.
 - The APK build passes these as separate Dart defines: `SUPABASE_URL` and `TRACK_API_URL`.
 - GitHub Actions builds the APK on pushes to `main` affecting `lib/**`, `pubspec.yaml`, or the workflow file.
-
-Never put the Supabase service role key in Flutter, the APK, or GitHub source.
+- Never put the Supabase service role key in Flutter, the APK, or GitHub source.
 
 ## Security
 - The Railway `POST /admin/users` endpoint validates the caller's Supabase session and verifies `is_track_platform_admin()` before creating users.
 - Only `dispatcher` and `courier` accounts can be created from the app.
 - New users are assigned to the selected active company.
 - The Railway health endpoint is `/health`.
+
+## Build verification
+Flutter/Dart SDK was not available in the preparation environment. Run `flutter analyze` and `flutter test` before release.
+
+## Download the Android APK
+
+1. Open the repository Actions tab on GitHub.
+2. Select **Build TRACK Android APK**.
+3. Run the workflow from `main`.
+4. After the workflow succeeds, open its run and download **TRACK-Android-APK**.
+
+The APK is built in release mode and uses HTTPS for the Supabase/TRACK API. For a new deployment, set these repository settings:
+
+- Variable `SUPABASE_URL`: the public HTTPS URL of the Supabase project.
+- Variable `TRACK_API_URL`: the public HTTPS URL of the TRACK gateway.
+- Secret `SUPABASE_PUBLISHABLE_KEY`: the Supabase publishable/anon key only.
+
+Never place a Supabase service-role or secret key inside the APK.

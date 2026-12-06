@@ -15,6 +15,10 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      SUPABASE_URL: ${{ vars.SUPABASE_URL || 'https://track-production-73dff5e9.up.railway.app' }}
+      SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_PeONdb6E7-zpsExSjbuLpw_GTPHUy8V' }}
+      TRACK_API_URL: ${{ vars.TRACK_API_URL || 'https://track-production-73dff5e9.up.railway.app' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -32,9 +36,9 @@ jobs:
       - name: Build release APK
         run: |
           flutter build apk --release \
-            --dart-define=SUPABASE_URL=https://sfvegrfbsugjmnreaofl.supabase.co \
-            --dart-define=SUPABASE_PUBLISHABLE_KEY=sb_publishable_PeONdb6E7-zpsExSjbuLpw_GTPHUy8V \
-            --dart-define=TRACK_API_URL=https://track-production-73dff5e9.up.railway.app
+            --dart-define=SUPABASE_URL="$SUPABASE_URL" \
+            --dart-define=SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY" \
+            --dart-define=TRACK_API_URL="$TRACK_API_URL"
       - name: Publish APK artifact
         uses: actions/upload-artifact@v4
         with:
