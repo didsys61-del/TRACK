@@ -3,7 +3,7 @@ name: Build TRACK Android APK
 on:
   workflow_dispatch:
   pull_request:
-    branches: [main]
+    branches: [main, 'migration/**']
   push:
     branches: [main]
     paths:
