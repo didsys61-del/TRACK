@@ -81,7 +81,31 @@ class _TrackChatPageState extends State<TrackChatPage>{
   return Scaffold(appBar:AppBar(title:const Text('محادثة فريق الشركة')),body:Column(children:[
    Expanded(child:StreamBuilder<List<Map<String,dynamic>>>(stream:_dbx.from('track_chat_messages').stream(primaryKey:['id']).eq('company_id',company!).order('created_at'),builder:(c,s){
     if(!s.hasData)return const Center(child:CircularProgressIndicator());if(s.data!.isEmpty)return const Center(child:Text('ابدأ المحادثة مع فريق التوصيل.'));
-    return ListView(padding:const EdgeInsets.all(12),children:s.data!.map((m){final mine=m['sender_id']==_dbx.auth.currentUser!.id;return Align(alignment:mine?Alignment.centerRight:Alignment.centerLeft,child:Card(color:mine?Theme.of(context).colorScheme.primaryContainer:null,child:Padding(padding:const EdgeInsets.all(10),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(mine?'أنا':m['sender_name'].toString(),style:const TextStyle(fontWeight:FontWeight.bold)),Text(m['message'].toString()),Text(m['created_at'].toString(),style:Theme.of(context).textTheme.labelSmall)])))));}).toList());})),
+    return ListView(
+      padding: const EdgeInsets.all(12),
+      children: s.data!.map((m) {
+        final mine = m['sender_id'] == _dbx.auth.currentUser!.id;
+        return Align(
+          alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+          child: Card(
+            color: mine ? Theme.of(context).colorScheme.primaryContainer : null,
+            child: Padding(
+              padding: const EdgeInsets.all(10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(mine ? 'أنا' : m['sender_name'].toString(),
+                    style: const TextStyle(fontWeight: FontWeight.bold)),
+                  Text(m['message'].toString()),
+                  Text(m['created_at'].toString(),
+                    style: Theme.of(context).textTheme.labelSmall),
+                ],
+              ),
+            ),
+          ),
+        );
+      }).toList(),
+    );
    SafeArea(top:false,child:Padding(padding:const EdgeInsets.all(10),child:Row(children:[Expanded(child:TextField(controller:ctl,minLines:1,maxLines:4,decoration:const InputDecoration(hintText:'اكتب رسالة للفريق...',border:OutlineInputBorder()),onSubmitted:(_)=>send())),IconButton.filled(onPressed:sending?null:send,icon:const Icon(Icons.send))])))
   ]));
  }
