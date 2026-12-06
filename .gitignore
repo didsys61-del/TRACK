@@ -10,3 +10,5 @@ build/
 *.iml
 .env
 .DS_Store
+.gradle/
+local.properties
