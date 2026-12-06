@@ -104,6 +104,8 @@ class _DeliveriesPageState extends State<DeliveriesPage> {
   Future<List<Map<String,dynamic>>> load() async {final d=await apiGet('/api/deliveries');return List<Map<String,dynamic>>.from(d['deliveries']??[]);}
   Future<void> refresh() async {final f=load();setState(()=>deliveries=f);await f;}
   @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('TRACK • التوصيل'),actions:[
+    if(auth.user?['role']=='platform_admin')IconButton(tooltip:'إضافة شركة',icon:const Icon(Icons.add_business),
+      onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const CreateCompanyPage())).then((_)=>refresh())),
     if(auth.user?['role']=='platform_admin')IconButton(tooltip:'إنشاء حساب موظف',icon:const Icon(Icons.person_add_alt_1),
       onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const CreateStaffPage())).then((_)=>refresh())),
     IconButton(onPressed:refresh,icon:const Icon(Icons.refresh)),IconButton(onPressed:auth.logout,icon:const Icon(Icons.logout)),
@@ -166,4 +168,31 @@ class _CreateStaffPageState extends State<CreateStaffPage> {
         if(list.isEmpty)const Text('لا توجد شركات نشطة. يجب إضافة الشركات إلى قاعدة البيانات أولاً.'),
       ]);
     }));
+}
+
+class CreateCompanyPage extends StatefulWidget {
+  const CreateCompanyPage({super.key});
+  @override State<CreateCompanyPage> createState()=>_CreateCompanyPageState();
+}
+class _CreateCompanyPageState extends State<CreateCompanyPage> {
+  final name=TextEditingController(),phone=TextEditingController(),address=TextEditingController();
+  bool busy=false;String? error;
+  Future<void> save() async {
+    if(name.text.trim().length<2){setState(()=>error='أدخل اسم الشركة (حرفان على الأقل).');return;}
+    setState(()=>{busy=true,error=null});
+    try {
+      await apiPost('/admin/companies',{'name':name.text.trim(),'phone':phone.text.trim(),'address':address.text.trim()});
+      if(mounted)Navigator.pop(context);
+    } catch(e) {if(mounted)setState(()=>error=e.toString().replaceFirst('Exception: ',''));}
+    finally {if(mounted)setState(()=>busy=false);}
+  }
+  @override void dispose(){name.dispose();phone.dispose();address.dispose();super.dispose();}
+  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('إضافة شركة توصيل')),
+    body:ListView(padding:const EdgeInsets.all(18),children:[
+      TextField(controller:name,decoration:const InputDecoration(labelText:'اسم الشركة',border:OutlineInputBorder())),
+      const SizedBox(height:12),TextField(controller:phone,keyboardType:TextInputType.phone,decoration:const InputDecoration(labelText:'رقم الهاتف (اختياري)',border:OutlineInputBorder())),
+      const SizedBox(height:12),TextField(controller:address,decoration:const InputDecoration(labelText:'العنوان (اختياري)',border:OutlineInputBorder())),
+      if(error!=null)Padding(padding:const EdgeInsets.symmetric(vertical:12),child:Text(error!,style:const TextStyle(color:Colors.red))),
+      const SizedBox(height:16),FilledButton(onPressed:busy?null:save,child:Text(busy?'جارٍ الحفظ...':'حفظ الشركة')),
+    ]));
 }
