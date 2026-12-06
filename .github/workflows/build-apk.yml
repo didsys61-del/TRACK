@@ -31,6 +31,10 @@ jobs:
           cache: true
       - name: Generate Android project
         run: flutter create --platforms=android .
+      - name: Configure Android biometric authentication
+        run: |
+          find android/app/src/main/kotlin -name MainActivity.kt -exec sed -i 's/FlutterActivity/FlutterFragmentActivity/g' {} +
+          sed -i '/<application/i\\    <uses-permission android:name="android.permission.USE_BIOMETRIC" />' android/app/src/main/AndroidManifest.xml
       - name: Install packages
         run: flutter pub get
       - name: Build release APK
