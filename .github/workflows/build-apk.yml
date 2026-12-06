@@ -5,7 +5,7 @@ on:
   pull_request:
     branches: [main, 'migration/**']
   push:
-    branches: [main]
+    branches: [main, 'migration/**']
     paths:
       - 'lib/**'
       - 'pubspec.yaml'
@@ -40,6 +40,6 @@ jobs:
       - name: Publish APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: TRACK-Android-APK-v0.4.0
+          name: TRACK-Android-APK-v0.5.0
           path: build/app/outputs/flutter-apk/app-release.apk
           retention-days: 14
