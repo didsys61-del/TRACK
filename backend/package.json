@@ -1,10 +1,21 @@
 {
-  "name": "track-supabase-https-proxy",
-  "version": "1.0.0",
+  "name": "track-railway-api",
+  "version": "2.0.0",
   "private": true,
-  "description": "HTTPS reverse proxy for TRACK to its Supabase project",
+  "description": "TRACK API backed by Railway PostgreSQL",
   "main": "server.js",
-  "scripts": { "start": "node server.js" },
-  "engines": { "node": ">=20" },
-  "dependencies": { "http-proxy": "1.18.1" }
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "bcryptjs": "2.4.3",
+    "express": "5.1.0",
+    "express-rate-limit": "8.1.0",
+    "helmet": "8.1.0",
+    "jsonwebtoken": "9.0.2",
+    "pg": "8.16.3"
+  }
 }
