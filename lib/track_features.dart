@@ -106,6 +106,7 @@ class _TrackChatPageState extends State<TrackChatPage>{
         );
       }).toList(),
     );
+   })),
    SafeArea(top:false,child:Padding(padding:const EdgeInsets.all(10),child:Row(children:[Expanded(child:TextField(controller:ctl,minLines:1,maxLines:4,decoration:const InputDecoration(hintText:'اكتب رسالة للفريق...',border:OutlineInputBorder()),onSubmitted:(_)=>send())),IconButton.filled(onPressed:sending?null:send,icon:const Icon(Icons.send))])))
   ]));
  }
